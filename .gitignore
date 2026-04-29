@@ -1,0 +1,40 @@
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Build folders
+bin/
+obj/
+Debug/
+Release/
+
+# NuGet
+packages/
+*.nupkg
+.nuget/
+
+# Logs
+*.log
+
+# ILMerge output (optional safety)
+*_ILMerged*.dll
+
+# Resharper / Rider
+.idea/
+*.DotSettings.user
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# Temporary files
+*.tmp
+*.temp
+
+# Dynamics / plugin artifacts (safety)
+*.cache
+*.pdb

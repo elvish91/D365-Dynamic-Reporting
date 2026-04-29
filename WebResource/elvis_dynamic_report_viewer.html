@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8" />
+    <title>Reports V9</title>
+
+    <style>
+        body {
+            font-family: Arial;
+            font-size: 13px;
+        }
+
+        h2 {
+            margin-bottom: 10px;
+        }
+
+        .row {
+            display: flex;
+            gap: 15px;
+            align-items: flex-start;
+        }
+
+        #reportContainer {
+            width: 200px;
+        }
+
+        #reportParamsContainer {
+            width: 350px;
+        }
+
+        select,
+        input {
+            width: 100%;
+            font-size: 12px;
+            padding: 3px;
+            margin-top: 2px;
+            margin-bottom: 8px;
+        }
+
+        label {
+            font-weight: bold;
+            font-size: 12px;
+        }
+
+        #generateBtn {
+            width: 120px;
+            height: 35px;
+            font-weight: bold;
+            margin-top: 10px;
+        }
+
+        /* SSRS STYLE */
+        .ssrs-box {
+            border: 1px solid #ddd;
+            padding: 10px;
+            background: #fafafa;
+        }
+
+        .ssrs-section {
+            margin-bottom: 12px;
+        }
+
+        .section-title {
+            display: block;
+            margin-bottom: 6px;
+        }
+
+        .paramRow {
+            display: flex;
+            align-items: center;
+            margin-bottom: 6px;
+        }
+
+        .paramRow label {
+            width: 45%;
+            font-weight: normal;
+        }
+
+        .paramRow input {
+            width: 55%;
+        }
+
+        .param-required label::after {
+            content: " *";
+            color: red;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h2>Reports</h2>
+
+    <label>Mode:</label>
+    <select id="mode" onchange="onModeChange()">
+        <option value="1">Report Definition</option>
+        <option value="2">Entity Data</option>
+    </select>
+
+    <br /><br />
+
+    <div id="reportParrentContainer" class="row">
+
+        <div id="reportContainer">
+            <label>Report:</label>
+            <select id="reportSelect" onchange="onReportChange()"></select>
+        </div>
+
+        <div id="reportParamsContainer" class="ssrs-box">
+
+            <div class="ssrs-section">
+                <label class="section-title"><strong>Required Parameters</strong></label>
+                <div id="requiredParams"></div>
+            </div>
+
+            <div class="ssrs-section">
+                <label class="section-title"><strong>Optional Parameters</strong></label>
+                <div id="optionalParams"></div>
+            </div>
+
+        </div>
+
+    </div>
+
+    <br />
+
+    <label>Format:</label>
+    <select id="fileType">
+        <option value="1">PDF</option>
+        <option value="2">DOCX</option>
+    </select>
+
+    <br /><br />
+
+    <button id="generateBtn" onclick="generate()">Generate</button>
+
+    <script>
+        var Xrm = window.Xrm || window.parent.Xrm;
+        var reports = [];
+
+        async function callApi(payload) {
+            const request = {
+                requestJson: JSON.stringify(payload),
+                getMetadata: () => ({
+                    boundParameter: null,
+                    parameterTypes: {
+                        "requestJson": { typeName: "Edm.String", structuralProperty: 1 }
+                    },
+                    operationType: 0,
+                    operationName: "new_GetReport_API_V2"
+                })
+            };
+
+            const response = await Xrm.WebApi.online.execute(request);
+            const result = await response.json();
+            return JSON.parse(result.resultJson);
+        }
+
+        async function init() {
+            const entityName = Xrm.Page.data.entity.getEntityName();
+
+            const data = await callApi({ action: "init", entityName });
+            reports = data.reports || [];
+
+            populateReports();
+            onModeChange();
+        }
+
+        function populateReports() {
+            const select = document.getElementById("reportSelect");
+            select.innerHTML = "";
+
+            reports.forEach(r => {
+                const opt = document.createElement("option");
+                opt.value = r.reportId;
+                opt.text = r.reportName;
+                select.appendChild(opt);
+            });
+
+            if (reports.length > 0) {
+                select.selectedIndex = 0;
+                onReportChange();
+            }
+        }
+
+        async function onReportChange() {
+            const reportId = document.getElementById("reportSelect").value;
+            if (!reportId) return;
+
+            const data = await callApi({
+                action: "getRelatedReportParameters",
+                reportId
+            });
+
+            renderParameters(data);
+        }
+
+        function renderParameters(params) {
+            const req = document.getElementById("requiredParams");
+            const opt = document.getElementById("optionalParams");
+
+            req.innerHTML = "";
+            opt.innerHTML = "";
+
+            (params.required || []).forEach(p => {
+                req.appendChild(createInput(p, true));
+            });
+
+            (params.optional || []).forEach(p => {
+                opt.appendChild(createInput(p, false));
+            });
+
+            autoFillDates();
+        }
+
+        function createInput(p, isRequired) {
+            const row = document.createElement("div");
+            row.className = "paramRow" + (isRequired ? " param-required" : "");
+
+            const label = document.createElement("label");
+            label.textContent = formatLabel(p.name);
+
+            let input;
+
+            if (p.type === "DateTime") {
+                input = document.createElement("input");
+                input.type = "datetime-local";
+            }
+            else if (p.type === "Boolean") {
+                input = document.createElement("input");
+                input.type = "checkbox";
+            }
+            else {
+                input = document.createElement("input");
+                input.type = "text";
+            }
+
+            input.id = "param_" + p.name;
+            input.setAttribute("data-required", isRequired);
+
+            row.appendChild(label);
+            row.appendChild(input);
+
+            return row;
+        }
+
+        function formatLabel(name) {
+            return name.replace(/([A-Z])/g, ' $1').trim();
+        }
+
+        function autoFillDates() {
+            const now = new Date();
+
+            const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+
+            const dateFrom = document.getElementById("param_DateFrom");
+            const dateTo = document.getElementById("param_DateTo");
+
+            if (dateFrom)
+                dateFrom.value = toInputFormat(firstDay);
+
+            if (dateTo)
+                dateTo.value = toInputFormat(now);
+        }
+
+        function toInputFormat(date) {
+            return date.toISOString().slice(0, 16);
+        }
+
+        function onModeChange() {
+            const mode = document.getElementById("mode").value;
+            document.getElementById("reportParrentContainer").style.display =
+                (mode === "1") ? "flex" : "none";
+        }
+
+        function collectParameters() {
+            const inputs = document.querySelectorAll("[id^='param_']");
+            const obj = {};
+
+            for (let input of inputs) {
+                const name = input.id.replace("param_", "");
+                const isRequired = input.getAttribute("data-required") === "true";
+
+                let value;
+
+                if (input.type === "checkbox") {
+                    value = input.checked;
+                } else {
+                    value = input.value;
+                }
+
+                if (isRequired && !value) {
+                    alert(name + " is required");
+                    return null;
+                }
+
+                obj[name] = value;
+            }
+
+            return obj;
+        }
+
+        async function generate() {
+            const mode = parseInt(document.getElementById("mode").value);
+            const fileType = parseInt(document.getElementById("fileType").value);
+            const recordId = Xrm.Page.data.entity.getId();
+            const entityName = Xrm.Page.data.entity.getEntityName();
+
+            const requestJson = { action: "generate", mode, fileType, recordId, entityName };
+
+            if (mode === 1) {
+                const params = collectParameters();
+                if (!params) return;
+
+                requestJson.parameters = params;
+                requestJson.reportId = document.getElementById("reportSelect").value;
+            }
+
+            const data = await callApi(requestJson);
+
+            const bytes = atob(data.fileContent);
+            const buffer = new Uint8Array(bytes.length);
+
+            for (let i = 0; i < bytes.length; i++) {
+                buffer[i] = bytes.charCodeAt(i);
+            }
+
+            const blob = new Blob([buffer]);
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = data.fileName;
+            a.click();
+        }
+
+        window.onload = init;
+
+    </script>
+
+</body>
+
+</html>
